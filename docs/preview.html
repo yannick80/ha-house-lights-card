@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- Renders the README preview images: the real card from dist/ with mocked
+     ha-card / ha-icon and a mocked hass object. Not Home Assistant itself.
+
+     Parameters:  ?lang=en|de
+
+     Regenerate the images from the repo root:  sh docs/render-previews.sh -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; display: flex; }
+  .theme { flex: none; padding: 16px; }
+  .theme h3 { margin: 0 4px 8px; font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
+  .theme house-lights-card { display: block; margin-bottom: 16px; }
+  .wide { width: 500px; }
+  .phone { width: 340px; }
+  .light {
+    background: #f2f2f2; --card-background-color: #fff; --ha-card-border-color: #e0e0e0;
+    --primary-text-color: #212121; --secondary-text-color: #727272; --divider-color: #e0e0e0;
+  }
+  .dark {
+    background: #111; --card-background-color: #1c1c1c; --ha-card-border-color: #2c2c2c;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: #2c2c2c;
+  }
+  .theme { --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; --info-color: #039be5; }
+</style>
+</head>
+<body>
+<script type="module">
+  import * as mdi from "https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js";
+  const toKey = (name) => "mdi" + name.replace("mdi:", "").split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
+
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        `<style>:host{display:block;background:var(--card-background-color);border:1px solid var(--ha-card-border-color);border-radius:12px}</style><slot></slot>`;
+    }
+  });
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    attributeChangedCallback() {
+      this.style.display = "inline-flex";
+      const s = "var(--mdc-icon-size, 24px)";
+      this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${s};height:${s};display:block;fill:currentColor"><path d="${mdi[toKey(this.getAttribute("icon"))] || ""}"/></svg>`;
+    }
+  });
+
+  await import("../dist/house-lights-card.js");
+
+  const lang = new URLSearchParams(location.search).get("lang") === "de" ? "de" : "en";
+  const L = {
+    de: { flur: "Flur", kueche: "Küche", wohnen: "Wohnzimmer", buero: "Büro", keller: "Keller",
+      ceiling: "Deckenlicht", island: "Kochinsel", floor: "Stehlampe", desk: "Schreibtisch", coffee: "Kaffeemaschine",
+      printer: "Drucker", repeater: "Repeater", motion: "Licht" },
+    en: { flur: "Hallway", kueche: "Kitchen", wohnen: "Living room", buero: "Office", keller: "Basement",
+      ceiling: "Ceiling light", island: "Kitchen island", floor: "Floor lamp", desk: "Desk", coffee: "Coffee machine",
+      printer: "Printer", repeater: "Repeater", motion: "Light" },
+  }[lang];
+
+  // items: [id, area, state, attrs, minutes, device]
+  function hass(items) {
+    const h = { locale: { language: lang }, language: lang, areas: {}, devices: {}, entities: {}, states: {},
+      callService(d, s, data) { console.log("callService", d, s, data); setTimeout(() => card.hass = calm, 1500); return Promise.resolve(); } };
+    for (const a of ["flur", "kueche", "wohnen", "buero", "keller"]) h.areas[a] = { area_id: a, name: L[a] };
+    for (const [id, area, state, attributes, minutes, device] of items) {
+      const dev = device || "d_" + id;
+      h.devices[dev] = h.devices[dev] || { id: dev, area_id: area };
+      h.entities[id] = { entity_id: id, device_id: dev };
+      h.states[id] = { entity_id: id, state, attributes, last_changed: new Date(Date.now() - (minutes || 0) * 60000).toISOString() };
+    }
+    return h;
+  }
+  const lamp = (id, area, state, name, minutes, extra) =>
+    [`light.${id}`, area, state, { friendly_name: `${L[area]} ${name}`, ...(extra || {}) }, minutes];
+  const plug = (id, area, state, name, minutes) =>
+    [`switch.${id}`, area, state, { device_class: "outlet", friendly_name: `${L[area]} ${name}` }, minutes];
+  const power = (id, w) => [`sensor.${id}_power`, null, String(w), { device_class: "power", unit_of_measurement: "W" }, 0, `d_switch.${id}`];
+
+  const items = (on) => [
+    lamp("flur", "flur", "off", L.ceiling, 3),
+    lamp("kueche_decke", "kueche", on ? "on" : "off", L.ceiling, 42, { brightness: 191 }),
+    lamp("kueche_insel", "kueche", "off", L.island, 90),
+    lamp("wohnen", "wohnen", on ? "on" : "off", L.floor, 135, { brightness: 77 }),
+    lamp("buero", "buero", on ? "on" : "off", L.desk, 8),
+    plug("kaffee", "kueche", on ? "on" : "off", L.coffee, 25), power("kaffee", 1250),
+    plug("drucker", "buero", "off", L.printer, 300),
+    plug("repeater", "keller", "on", L.repeater, 9000),
+    lamp("keller", "keller", "on", L.motion, 1),
+    ["automation.alles_aus", null, "on", {}, 0],
+  ];
+  const BUSY = hass(items(true));
+  const calm = hass(items(false));
+  let card;
+  const base = { off_entity: "automation.alles_aus", exclude_entities: ["switch.repeater", "light.keller"] };
+
+  for (const theme of ["light", "dark"]) {
+    const col = document.createElement("div");
+    col.className = `theme ${theme}`;
+    document.body.appendChild(col);
+    for (const [label, h, width, extra] of [["section width", BUSY, "wide", {}], ["phone width", calm, "phone", { show_hidden: true }]]) {
+      const head = document.createElement("h3");
+      head.textContent = label;
+      const c = document.createElement("house-lights-card");
+      c.className = width;
+      c.setConfig({ ...base, ...extra });
+      c.hass = h;
+      if (theme === "light" && width === "wide") card = c;
+      col.append(head, c);
+    }
+  }
+</script>
+</body>
+</html>
