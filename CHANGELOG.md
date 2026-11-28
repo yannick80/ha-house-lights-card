@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.0 - 2026-11-28
+
 ### Added
 
 - House lights card (`custom:house-lights-card`): status badge, every light
