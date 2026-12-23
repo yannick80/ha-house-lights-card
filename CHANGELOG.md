@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Room view (`view: rooms`): one row per room with the number of lights and
+  outlets that are on, instead of one row per device. Much shorter on a wall
+  panel. Tap a room to list its devices, tap again to close it. The default
+  stays the device view (`view: devices`); selectable in the visual editor.
+
 ## 0.1.0 - 2026-11-28
 
 ### Added

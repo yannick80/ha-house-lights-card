@@ -2,7 +2,7 @@
 <!-- Renders the README preview images: the real card from dist/ with mocked
      ha-card / ha-icon and a mocked hass object. Not Home Assistant itself.
 
-     Parameters:  ?lang=en|de
+     Parameters:  ?lang=en|de  ?view=rooms (first card of each column in room view)
 
      Regenerate the images from the repo root:  sh docs/render-previews.sh -->
 <html>
@@ -93,13 +93,14 @@
   const BUSY = hass(items(true));
   const calm = hass(items(false));
   let card;
+  const view = new URLSearchParams(location.search).get("view") === "rooms" ? { view: "rooms" } : {};
   const base = { off_entity: "automation.alles_aus", exclude_entities: ["switch.repeater", "light.keller"] };
 
   for (const theme of ["light", "dark"]) {
     const col = document.createElement("div");
     col.className = `theme ${theme}`;
     document.body.appendChild(col);
-    for (const [label, h, width, extra] of [["section width", BUSY, "wide", {}], ["phone width", calm, "phone", { show_hidden: true }]]) {
+    for (const [label, h, width, extra] of [["section width", BUSY, "wide", view], ["phone width", calm, "phone", { show_hidden: true }]]) {
       const head = document.createElement("h3");
       head.textContent = label;
       const c = document.createElement("house-lights-card");

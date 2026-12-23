@@ -37,11 +37,12 @@ A Home Assistant dashboard card that shows which lights and outlets are still on
 |---|---|
 | **Status badge** | *All off* (green) or *4 on* (amber) |
 | **What is on** | Area, name, brightness of a light, power draw of an outlet (if the plug has a power sensor), how long it has been on. Sorted by area, lights first. |
+| **Room view** | With `view: rooms`: one row per room and how many devices are on there (*Kitchen · 2 on*). Tap a room to list its devices. |
 | **All off** | One line: *All 7 lights and outlets off* |
 | **Off button** | *Turn everything off*, only while something is on and `off_entity` is set. After a tap: *Turning off …* until everything is off (at most 15 s). |
 | **Hidden** | With `show_hidden: true`: *2 hidden on*, so you know the motion light in the basement is still on. |
 
-Tap a row to open its more-info dialog and switch just that one.
+Tap a row to open its more-info dialog and switch just that one. In the room view, tap a room first to see its devices.
 
 <details>
 <summary>German interface (Deutsch)</summary>
@@ -125,6 +126,7 @@ Config switches of a plug (child lock, LED indicator) are skipped, as are other 
 | Option | Default | Description |
 |---|---|---|
 | `title` | *Lights & outlets* / *Licht & Steckdosen* | Card title |
+| `view` | `devices` | `devices`: one row per light or outlet. `rooms`: one row per room with the number of devices on, which takes far less space. |
 | `off_entity` | – | Automation, script, scene or button the button runs. Without it there is no button. |
 | `confirm` | `false` | Tap twice to turn off |
 | `exclude_entities` | – | Lights and outlets to hide: motion-controlled lights, repeater plugs, … |

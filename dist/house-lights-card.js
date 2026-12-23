@@ -33,6 +33,9 @@ const PENDING_MS = 15000;
 // confirm: true – second tap within this time
 const CONFIRM_MS = 4000;
 
+// view: one row per device, or one row per room with the number of devices on
+const VIEWS = ["devices", "rooms"];
+
 const STRINGS = {
   de: {
     title: "Licht & Steckdosen",
@@ -51,6 +54,9 @@ const STRINGS = {
     nothing: "Keine Lichter oder Steckdosen gefunden. Prüfe die Bereiche und ausgeblendeten Entitäten oder wähle sie in den Optionen.",
     editor: {
       title: "Titel",
+      view: "Ansicht",
+      view_devices: "Einzelgeräte",
+      view_rooms: "Raumansicht (nur Raum und Anzahl)",
       off_entity: "Knopf „Alles ausschalten“ startet (Automation, Skript, Szene, Taste)",
       confirm: "Zum Ausschalten zweimal tippen",
       exclude_entities: "Ausblenden (Bewegungsmelder-Lichter, Repeater-Steckdosen, …)",
@@ -79,6 +85,9 @@ const STRINGS = {
     nothing: "No lights or outlets found. Check areas and hidden entities, or pick them in the options.",
     editor: {
       title: "Title",
+      view: "View",
+      view_devices: "Single devices",
+      view_rooms: "Room view (room and count only)",
       off_entity: "“Turn everything off” runs (automation, script, scene, button)",
       confirm: "Tap twice to turn off",
       exclude_entities: "Hide (motion-controlled lights, repeater plugs, …)",
@@ -312,12 +321,30 @@ function analyse(hass, config, now) {
   return {
     items,
     on,
+    rooms: rooms(on),
     known,
     hiddenOn,
     count: on.length,
     overall: on.length ? "on" : items.length ? "good" : "none",
     action: offService(config.off_entity),
   };
+}
+
+// The devices that are on, one entry per area in the order of the list.
+// key is the area id, "" for devices without an area.
+function rooms(on) {
+  const out = [];
+  const byKey = {};
+  for (const i of on) {
+    const key = i.area || "";
+    if (!byKey[key]) {
+      byKey[key] = { key, area: i.area, areaName: i.areaName, count: 0, items: [] };
+      out.push(byKey[key]);
+    }
+    byKey[key].count++;
+    byKey[key].items.push(i);
+  }
+  return out;
 }
 
 // "5 min", "1 h 10 min", "2 d 3 h"
@@ -372,6 +399,9 @@ const STYLE = `
   .row-meta { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-time { flex: none; margin-left: 10px; font-size: 13px; color: var(--primary-text-color); white-space: nowrap; text-align: right; }
   .row-time .w { display: block; font-size: 11px; color: var(--secondary-text-color); }
+  .row > ha-icon.chev { --mdc-icon-size: 18px; color: var(--secondary-text-color); margin: 0 0 0 4px; }
+  .room .row-time { color: var(--hl-on); }
+  .room-items { padding-left: 30px; }
   .all-off { display: flex; align-items: center; font-size: 13px; color: var(--secondary-text-color); padding: 2px 0; }
   .all-off ha-icon { --mdc-icon-size: 18px; color: var(--hl-good); margin-right: 8px; }
   .hidden-on { font-size: 11px; color: var(--secondary-text-color); padding: 6px 0 0; }
@@ -412,6 +442,7 @@ class HouseLightsCard extends HTMLElement {
     this._armedUntil = 0;
     this._pendingUntil = 0;
     this._error = "";
+    this._open = {};
   }
 
   setConfig(config) {
@@ -424,6 +455,9 @@ class HouseLightsCard extends HTMLElement {
     }
     if (config.off_entity !== undefined && config.off_entity !== null && config.off_entity !== "" && !offService(config.off_entity)) {
       throw new Error("'off_entity' must be an automation, script, scene or button");
+    }
+    if (config.view !== undefined && config.view !== null && config.view !== "" && VIEWS.indexOf(config.view) < 0) {
+      throw new Error("'view' must be 'devices' or 'rooms'");
     }
     this._config = { ...config };
     this._signature = "";
@@ -440,7 +474,7 @@ class HouseLightsCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 2 + (this._onCount || 0) + (this._config && this._config.off_entity ? 1 : 0);
+    return 2 + (this._rowCount || 0) + (this._config && this._config.off_entity ? 1 : 0);
   }
 
   getGridOptions() {
@@ -491,6 +525,11 @@ class HouseLightsCard extends HTMLElement {
     const t = strings(this._hass);
     const data = analyse(this._hass, this._config, now);
     this._onCount = data.on.length;
+    const byRoom = this._config.view === "rooms";
+    const open = byRoom ? data.rooms.filter((r) => this._open[r.key]).map((r) => r.key) : [];
+    this._rowCount = byRoom
+      ? data.rooms.reduce((n, r) => n + 1 + (this._open[r.key] ? r.count : 0), 0)
+      : data.on.length;
     const phase = this._buttonPhase(now, data.count);
     const ago = (since) => (since === undefined ? "" : duration(now - since, t));
     const sig = JSON.stringify([
@@ -500,6 +539,7 @@ class HouseLightsCard extends HTMLElement {
       data.known,
       data.items.length,
       data.hiddenOn,
+      open,
       phase,
       this._error,
     ]);
@@ -579,7 +619,14 @@ class HouseLightsCard extends HTMLElement {
     }
     head.appendChild(el("span", `badge ${data.overall}`, data.count ? fmt(t.n_on, { n: data.count }) : t.all_off));
 
-    if (data.count) {
+    if (data.count && this._config.view === "rooms") {
+      for (const r of data.rooms) {
+        card.appendChild(this._roomRow(r, t));
+        if (!this._open[r.key]) continue;
+        const inner = card.appendChild(el("div", "room-items"));
+        for (const i of r.items) inner.appendChild(this._row(i, t, now, true));
+      }
+    } else if (data.count) {
       for (const i of data.on) card.appendChild(this._row(i, t, now));
     } else if (data.known) {
       const line = card.appendChild(el("div", "all-off"));
@@ -601,12 +648,31 @@ class HouseLightsCard extends HTMLElement {
     if (this._error) card.appendChild(el("div", "off-error", fmt(t.off_failed, { e: this._error })));
   }
 
-  _row(i, t, now) {
+  // Room view: the room and how many devices are on; a tap lists them
+  _roomRow(r, t) {
+    const open = !!this._open[r.key];
+    const row = el("div", "row room");
+    row.appendChild(icon("mdi:lightbulb-group"));
+    const name = row.appendChild(el("div", "row-name"));
+    name.appendChild(el("div", "row-title", r.areaName || t.no_area));
+    row.appendChild(el("div", "row-time", fmt(t.n_on, { n: r.count })));
+    row.appendChild(icon(open ? "mdi:chevron-up" : "mdi:chevron-down", "chev"));
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-expanded", String(open));
+    row.addEventListener("click", () => {
+      this._open[r.key] = !open;
+      this._safeUpdate();
+    });
+    return row;
+  }
+
+  // inRoom: listed under its room, so the room name is not repeated
+  _row(i, t, now, inRoom) {
     const row = el("div", "row");
     row.appendChild(icon(itemIcon(i)));
     const name = row.appendChild(el("div", "row-name"));
     const extra = i.brightness !== undefined ? `${i.brightness} %` : "";
-    if (i.areaName) {
+    if (i.areaName && !inRoom) {
       name.appendChild(el("div", "row-title", i.areaName));
       name.appendChild(el("div", "row-meta", extra ? `${i.name} · ${extra}` : i.name));
     } else {
@@ -659,9 +725,19 @@ class HouseLightsCardEditor extends HTMLElement {
   }
 
   _schema() {
+    const t = strings(this._hass).editor;
     const devices = [{ domain: "light" }, { domain: "switch" }];
     return [
       { name: "title", selector: { text: {} } },
+      {
+        name: "view",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: VIEWS.map((v) => ({ value: v, label: t["view_" + v] })),
+          },
+        },
+      },
       {
         name: "off_entity",
         selector: { entity: { filter: Object.keys(OFF_SERVICES).map((d) => ({ domain: d })) } },
@@ -687,7 +763,7 @@ class HouseLightsCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     this._form.schema = this._schema();
-    const data = { confirm: false, show_hidden: false, ...this._config };
+    const data = { view: "devices", confirm: false, show_hidden: false, ...this._config };
     for (const k of ["lights", "outlets", "extra_entities", "exclude_entities"]) {
       if (this._config[k] !== undefined) data[k] = list(this._config[k]);
     }
@@ -702,6 +778,7 @@ class HouseLightsCardEditor extends HTMLElement {
     }
     if (config.confirm === false) delete config.confirm;
     if (config.show_hidden === false) delete config.show_hidden;
+    if (config.view === "devices") delete config.view;
     this._config = config;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
   }
@@ -737,6 +814,7 @@ if (typeof module !== "undefined" && module && module.exports) {
     isOutlet: isOutlet,
     offService: offService,
     powerState: powerState,
+    rooms: rooms,
     shortName: shortName,
   };
 }
