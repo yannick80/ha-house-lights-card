@@ -14,7 +14,7 @@
 (function () {
 "use strict";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 // Switches that are outlets: by name, device name or model
 const PLUG_RE = /(steckdose|zwischenstecker|plug|outlet|socket)/i;
