@@ -51,11 +51,15 @@ README.md, CHANGELOG.md, LICENSE
 - Hidden devices (`exclude_entities`, area filters) are not counted, only
   shown as a number with `show_hidden`.
 - All logic (`analyse`, `candidates`, `isOutlet`, `offService`,
-  `powerState`, `duration`, `shortName`) is DOM-free and exported through
+  `powerState`, `rooms`, `duration`, `shortName`) is DOM-free and exported through
   the test hook.
+- `view: rooms` only changes the rows (`rooms()` groups `analyse().on` by
+  area); badge, counts, hidden devices and the button are the same in both
+  views. Which rooms are open is card state, not configuration.
 - No silent empty card: without lights and outlets the card shows a hint.
 - Editor: load `ha-form` via `loadCardHelpers()` before use; it drops empty
-  values and the defaults `confirm: false`, `show_hidden: false`.
+  values and the defaults `view: devices`, `confirm: false`,
+  `show_hidden: false`.
 
 ## Tests
 

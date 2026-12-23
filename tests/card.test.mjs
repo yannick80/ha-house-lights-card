@@ -421,6 +421,56 @@ test("names are set as text, never parsed as HTML", () => {
   assert.equal(r.root.querySelectorAll("img").length, 0);
 });
 
+test("room view: one row per room with the number of devices on", () => {
+  const r = render(loadCardNow(), { view: "rooms", off_entity: "automation.alles_aus" }, HOUSE());
+  assert.equal(r.badge, "5 an");
+  assert.deepEqual(r.rows.map((x) => [x.title, x.meta, x.time]), [
+    ["Flur", "", "1 an"],
+    ["Keller", "", "2 an"],
+    ["Küche", "", "2 an"],
+  ]);
+  assert.ok(!/Deckenlicht|Kaffeemaschine/.test(r.text));
+  assert.equal(r.buttonText, "Alles ausschalten");
+  assert.equal(r.card.getCardSize(), 2 + 3 + 1);
+});
+
+test("room view: hidden devices are not counted, devices without an area get their own row", () => {
+  const h = mkHass([...HOUSE_ITEMS(), light("lose", null, "on", "Lichterkette", 5)]);
+  const cfg = { view: "rooms", exclude_entities: ["light.keller_bewegung", "switch.keller_repeater"] };
+  const r = render(loadCardNow(), cfg, h);
+  assert.deepEqual(r.rows.map((x) => [x.title, x.time]), [["Flur", "1 an"], ["Küche", "2 an"], ["Ohne Bereich", "1 an"]]);
+});
+
+test("room view: a tap on a room lists its devices, a second tap closes it", () => {
+  const r = render(loadCardNow(), { view: "rooms" }, HOUSE());
+  r.rows[2].el.click();
+  let s = snapshot(r.card);
+  assert.deepEqual(s.rows.map((x) => [x.title, x.meta, x.time]), [
+    ["Flur", "", "1 an"],
+    ["Keller", "", "2 an"],
+    ["Küche", "", "2 an"],
+    ["Deckenlicht", "50 %", "40 min"],
+    ["Kaffeemaschine", "", "25 min1.3 kW"],
+  ]);
+  assert.equal(s.rows[2].el.getAttribute("aria-expanded"), "true");
+  assert.equal(r.card.getCardSize(), 2 + 5);
+  s.rows[3].el.click();
+  assert.equal(r.card.dispatched.pop().detail.entityId, "light.kueche_decke");
+  s.rows[2].el.click();
+  s = snapshot(r.card);
+  assert.equal(s.rows.length, 3);
+  assert.equal(r.card.dispatched.length, 0);
+});
+
+test("room view: all off looks like the device view", () => {
+  const h = HOUSE();
+  for (const id of Object.keys(h.states)) if (/^(light|switch)\./.test(id)) h.states[id].state = "off";
+  const r = render(loadCardNow(), { view: "rooms" }, h);
+  assert.equal(r.badge, "Alles aus");
+  assert.equal(r.rows.length, 0);
+  assert.equal(r.allOff, "Alle 7 Lichter und Steckdosen aus");
+});
+
 test("tap on a row opens more-info", () => {
   const r = render(loadCardNow(), {}, HOUSE());
   r.rows[0].el.click();
@@ -448,6 +498,9 @@ test("invalid config is rejected, empty config is fine", () => {
   const Card = loadCard().customElements.get("house-lights-card");
   assert.throws(() => new Card().setConfig({ exclude_entities: 5 }), /must be a list/);
   assert.throws(() => new Card().setConfig({ off_entity: "light.flur" }), /automation, script, scene or button/);
+  assert.throws(() => new Card().setConfig({ view: "floors" }), /'devices' or 'rooms'/);
+  assert.doesNotThrow(() => new Card().setConfig({ view: "rooms" }));
+  assert.doesNotThrow(() => new Card().setConfig({ view: "devices" }));
   assert.doesNotThrow(() => new Card().setConfig({ type: "custom:house-lights-card" }));
   assert.doesNotThrow(() => new Card().setConfig({ off_entity: "automation.alles_aus", exclude_entities: "light.x" }));
   assert.deepEqual({ ...Card.getStubConfig() }, {});
@@ -472,4 +525,21 @@ test("editor drops empty and default values", () => {
     off_entity: "automation.alles_aus", exclude_entities: ["light.keller_bewegung"] });
   const cfg = ed.dispatched.pop().detail.config;
   assert.deepEqual(JSON.parse(JSON.stringify(cfg)), { off_entity: "automation.alles_aus", exclude_entities: ["light.keller_bewegung"] });
+});
+
+test("editor: view is a dropdown, rooms is kept and the default devices is dropped", () => {
+  const ctx = loadCard();
+  const Editor = ctx.customElements.get("house-lights-card-editor");
+  const ed = new Editor();
+  ed.setConfig({});
+  ed.hass = mkHass([]);
+  const view = ed._schema().find((s) => s.name === "view");
+  assert.deepEqual(plain(view.selector.select.options), [
+    { value: "devices", label: "Einzelgeräte" },
+    { value: "rooms", label: "Raumansicht (nur Raum und Anzahl)" },
+  ]);
+  ed._onFormValue({ view: "rooms" });
+  assert.deepEqual(plain(ed.dispatched.pop().detail.config), { view: "rooms" });
+  ed._onFormValue({ view: "devices" });
+  assert.deepEqual(plain(ed.dispatched.pop().detail.config), {});
 });
